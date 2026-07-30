@@ -1,0 +1,21 @@
+{
+  "name": "prospect-audit",
+  "version": "1.0.0",
+  "description": "Pre-outreach audit report generator: proves a law firm's website is invisible to modern search, compared against one competitor.",
+  "type": "module",
+  "main": "audit.js",
+  "bin": {
+    "audit": "./audit.js"
+  },
+  "scripts": {
+    "start": "node audit.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "cheerio": "^1.0.0",
+    "commander": "^12.1.0",
+    "undici": "^6.19.8"
+  }
+}
