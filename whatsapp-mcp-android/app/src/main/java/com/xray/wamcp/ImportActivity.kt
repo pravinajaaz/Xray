@@ -54,13 +54,13 @@ class ImportActivity : Activity() {
             contentResolver.getType(uri)?.contains("zip") == true
         var entryName: String? = null
         val text = if (isZip) {
-            ZipInputStream(contentResolver.openInputStream(uri)).use { zip ->
+            ZipInputStream(open(uri)).use { zip ->
                 generateSequence { zip.nextEntry }.firstOrNull { it.name.endsWith(".txt", true) }
                     ?.let { entryName = it.name; zip.readBytes().toString(Charsets.UTF_8) }
                     ?: throw IllegalArgumentException("the zip file has no chat .txt inside")
             }
         } else {
-            contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+            open(uri).use { it.readBytes().toString(Charsets.UTF_8) }
         }
 
         val parsed = ChatExportParser.parse(text)
@@ -78,6 +78,30 @@ class ImportActivity : Activity() {
         val r = store.importMessages(key, chatName, isGroup, parsed.messages)
         return "✅ $chatName\n${r.added} messages added, ${r.skipped} already stored.\n" +
             "Claude can now read this chat's history."
+    }
+
+    /**
+     * Opens the shared file. WhatsApp puts the chat name in the address
+     * unencoded, so a '#' in a group name cuts the address short and WhatsApp
+     * can't find its own file. Retry with the '#' encoded.
+     */
+    private fun open(uri: Uri): java.io.InputStream {
+        try {
+            return contentResolver.openInputStream(uri) ?: throw java.io.FileNotFoundException(uri.toString())
+        } catch (e: Exception) {
+            val raw = uri.toString()
+            if (!raw.contains('#')) throw e
+            val fixed = Uri.parse(raw.replace("#", "%23"))
+            try {
+                return contentResolver.openInputStream(fixed) ?: throw e
+            } catch (_: Exception) {
+                throw IllegalStateException(
+                    "WhatsApp can't share this chat because its name contains '#'. " +
+                        "This is a WhatsApp bug: the '#' cuts off the file's address. Workarounds: rename the group " +
+                        "without '#' (if group settings allow it), or rely on new messages, which still arrive from notifications."
+                )
+            }
+        }
     }
 
     @Suppress("DEPRECATION")
