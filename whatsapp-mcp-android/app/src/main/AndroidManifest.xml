@@ -25,6 +25,23 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ImportActivity"
+            android:exported="true"
+            android:label="Import into WA MCP Bridge">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/zip" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".WaNotificationListener"
             android:exported="true"

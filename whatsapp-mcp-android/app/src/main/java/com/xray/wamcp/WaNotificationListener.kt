@@ -66,6 +66,7 @@ class WaNotificationListener : NotificationListenerService() {
             )
             if (chatName in APP_TITLES) return
             val key = chatKeyFor(sbn, chatName) ?: return
+            mergeOnce(store, key, chatName)
 
             for (m in style.messages) {
                 val outgoing = isSelf(style, m)
@@ -90,9 +91,15 @@ class WaNotificationListener : NotificationListenerService() {
             if (isGroup) { name = title.substring(0, colon); sender = title.substring(colon + 2) }
             chatName = cleanTitle(name)
             val key = chatKeyFor(sbn, chatName) ?: return
+            mergeOnce(store, key, chatName)
             store.insert(key, chatName, isGroup, sender, text, sbn.postTime, false, app)
             registerActions(n, key, chatName, isGroup, app, sbn.postTime)
         }
+    }
+
+    /** Joins imported history (filed by name) to the chat's real id, once per chat. */
+    private fun mergeOnce(store: MessageStore, key: String, name: String) {
+        if (merged.add("$key|$name")) store.mergeNameKey(key, name)
     }
 
     private fun isSelf(style: NotificationCompat.MessagingStyle, m: NotificationCompat.MessagingStyle.Message): Boolean {
@@ -124,6 +131,7 @@ class WaNotificationListener : NotificationListenerService() {
         private val COUNT_SUFFIX = Regex("""\s*\(\d+ (messages|new messages|mensajes|Nachrichten)\)$""")
 
         @Volatile var connected = false
+        private val merged = java.util.Collections.synchronizedSet(HashSet<String>())
 
         fun cleanTitle(t: String) = t.replace(COUNT_SUFFIX, "").trim()
 

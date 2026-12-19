@@ -103,6 +103,16 @@ class MainActivity : Activity() {
         })
         root.addView(body("In Claude: Settings → Connectors → Add custom connector, paste this URL, leave OAuth empty."))
 
+        root.addView(header("Past messages"))
+        root.addView(body("WhatsApp only shows new messages in notifications. To give Claude older history: in WhatsApp open a chat → ⋮ → More → Export chat → Without media → pick 'Import into WA MCP Bridge'. Or pick a saved export file:"))
+        root.addView(button("Import exported chat file") {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/plain", "application/zip"))
+            }, REQ_IMPORT)
+        })
+
         root.addView(header("Maintenance"))
         root.addView(button("New secret URL (disconnects Claude)") {
             confirm("Make a new secret URL? You'll have to update the connector in Claude.") {
@@ -116,6 +126,18 @@ class MainActivity : Activity() {
         })
         return ScrollView(this).apply { addView(root) }
     }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode == REQ_IMPORT && resultCode == RESULT_OK && uri != null) {
+            startActivity(Intent(this, ImportActivity::class.java).setAction(Intent.ACTION_VIEW).setData(uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }
+    }
+
+    private companion object { const val REQ_IMPORT = 7 }
 
     private fun connectorUrl(): String {
         val base = prefs.publicBase.ifBlank { "http://127.0.0.1:${prefs.port}" }

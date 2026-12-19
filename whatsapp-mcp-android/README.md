@@ -29,6 +29,16 @@ What follows from that:
 - Media shows as `[media: image/jpeg]` or WhatsApp's caption text ("📷 Photo").
 - WhatsApp Business (`com.whatsapp.w4b`) is supported as well.
 
+## Past messages (chat history)
+
+Notifications only carry new messages. To give Claude a chat's older history, use
+WhatsApp's own export: open the chat → **⋮ → More → Export chat → Without media**,
+then pick **Import into WA MCP Bridge** in the share menu. Or save the export
+file and use **Import exported chat file** in the app. Do it once per chat
+(WhatsApp exports up to about 40,000 recent messages). Re-importing is safe,
+because messages already stored are skipped. Imported history is not deleted
+by the 30-day clean-up.
+
 ## MCP tools
 
 | Tool | What it does |

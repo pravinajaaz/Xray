@@ -31,7 +31,7 @@ data class ChatSummary(
 
 /** SQLite store of every WhatsApp message seen in a notification. */
 class MessageStore private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "messages.db", null, 1) {
+    SQLiteOpenHelper(context.applicationContext, "messages.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -46,7 +46,8 @@ class MessageStore private constructor(context: Context) :
               ts INTEGER NOT NULL,
               outgoing INTEGER NOT NULL,
               app TEXT NOT NULL,
-              dedupe TEXT NOT NULL UNIQUE
+              dedupe TEXT NOT NULL UNIQUE,
+              imported INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -54,7 +55,9 @@ class MessageStore private constructor(context: Context) :
         db.execSQL("CREATE INDEX idx_ts ON messages(ts)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) db.execSQL("ALTER TABLE messages ADD COLUMN imported INTEGER NOT NULL DEFAULT 0")
+    }
 
     /** Inserts a message; returns false if it was already stored. */
     fun insert(
@@ -141,7 +144,69 @@ class MessageStore private constructor(context: Context) :
         readableDatabase.rawQuery("SELECT COUNT(*) FROM messages", null)
             .use { if (it.moveToFirst()) it.getLong(0) else 0 }
 
-    fun pruneOlderThan(ts: Long): Int = writableDatabase.delete("messages", "ts < ?", arrayOf(ts.toString()))
+    /** Deletes old notification messages. Imported chat history is kept. */
+    fun pruneOlderThan(ts: Long): Int =
+        writableDatabase.delete("messages", "ts < ? AND imported = 0", arrayOf(ts.toString()))
+
+    /**
+     * The chat_key to file an exported chat under: an existing chat with that
+     * name (preferring a real WhatsApp id), or "name:<chat name>".
+     */
+    fun chatKeyForName(name: String): String =
+        readableDatabase.rawQuery(
+            "SELECT chat_key FROM messages WHERE chat_name = ? COLLATE NOCASE " +
+                "ORDER BY (chat_key LIKE 'name:%'), ts DESC LIMIT 1",
+            arrayOf(name)
+        ).use { if (it.moveToFirst()) it.getString(0) else "name:$name" }
+
+    /** Moves messages filed under "name:<name>" to the chat's real id once it is known. */
+    fun mergeNameKey(chatKey: String, chatName: String) {
+        if (chatKey.startsWith("name:")) return
+        writableDatabase.execSQL(
+            "UPDATE OR IGNORE messages SET chat_key = ? WHERE chat_key = ?",
+            arrayOf(chatKey, "name:$chatName")
+        )
+    }
+
+    data class ImportResult(val added: Int, val skipped: Int)
+
+    /**
+     * Adds messages from a WhatsApp chat export. Exports have minute precision,
+     * so a message already stored from a notification (same chat, sender and
+     * text within two minutes) is skipped rather than added twice.
+     */
+    fun importMessages(chatKey: String, chatName: String, isGroup: Boolean, msgs: List<ChatExportParser.Message>): ImportResult {
+        val db = writableDatabase
+        var added = 0
+        var skipped = 0
+        db.beginTransaction()
+        try {
+            for (m in msgs) {
+                val exists = db.rawQuery(
+                    "SELECT 1 FROM messages WHERE chat_key = ? AND sender = ? AND text = ? AND ts BETWEEN ? AND ? LIMIT 1",
+                    arrayOf(chatKey, m.sender, m.text, (m.timestamp - 120_000).toString(), (m.timestamp + 120_000).toString())
+                ).use { it.moveToFirst() }
+                if (exists) { skipped++; continue }
+                val cv = ContentValues().apply {
+                    put("chat_key", chatKey)
+                    put("chat_name", chatName)
+                    put("is_group", if (isGroup) 1 else 0)
+                    put("sender", m.sender)
+                    put("text", m.text)
+                    put("ts", m.timestamp)
+                    put("outgoing", 0)
+                    put("app", "WhatsApp")
+                    put("dedupe", "import|$chatKey|${m.sender}|${m.timestamp}|${m.text}")
+                    put("imported", 1)
+                }
+                if (db.insertWithOnConflict("messages", null, cv, SQLiteDatabase.CONFLICT_IGNORE) != -1L) added++ else skipped++
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return ImportResult(added, skipped)
+    }
 
     fun clear() { writableDatabase.delete("messages", null, null) }
 
