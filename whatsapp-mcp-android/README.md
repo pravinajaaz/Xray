@@ -148,6 +148,7 @@ transport "Streamable HTTP", URL `https://<tunnel>/mcp/<secret>`.
 | `notification_access: false` | Re-grant notification access. Some phones (Xiaomi, Oppo, Vivo, Samsung) also need "Autostart" or "Unrestricted battery" for the app |
 | No new messages stored | Notifications from WhatsApp are off, muted, or hidden on the lock screen with no preview |
 | `send_message` says the chat isn't repliable | Wait for a new message from that chat; reply actions are lost when the app restarts |
+| cloudflared: `Failed to initialize DNS local resolver ... i/o timeout` | Android has no `/etc/resolv.conf` for cloudflared to read. Run `pkg install proot resolv-conf`, then start it with `termux-chroot cloudflared tunnel --url http://127.0.0.1:8765` |
 | Claude can't connect | Check `https://<tunnel>/health` in a browser; the quick Cloudflare address changes on every restart |
 
 ## Project layout
