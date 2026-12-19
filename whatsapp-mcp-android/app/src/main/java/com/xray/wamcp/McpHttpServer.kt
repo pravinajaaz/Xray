@@ -98,8 +98,8 @@ class McpHttpServer(
             .put("serverInfo", JSONObject().put("name", "whatsapp-phone-bridge").put("version", BuildConfigVersion))
             .put("instructions",
                 "Reads the user's WhatsApp messages from their Android phone's notifications. " +
-                    "New messages arrive from notifications; older history is available only for chats the user " +
-                    "exported from WhatsApp into the bridge app (Export chat → share to WA MCP Bridge). Muted chats are not captured. " +
+                    "New messages arrive from notifications. Older history is there if the user imported their WhatsApp " +
+                    "backup (all chats, up to the time of that backup) or exported single chats into the bridge app. Muted chats are not captured. " +
                     "In imported history the user's own messages appear under their WhatsApp name. Times are in the phone's time zone. " +
                     "Before send_message, always show the user the exact text and recipient and get their OK.")
     }

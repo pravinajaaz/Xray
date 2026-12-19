@@ -37,7 +37,10 @@ class WaNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         if (sbn.packageName !in PACKAGES) return
-        chatKeyFor(sbn, null)?.let { ReplyRegistry.markInactive(it) }
+        val raw = chatKeyFor(sbn, null) ?: return
+        val title = sbn.notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+        val key = if (raw.contains('@') || title == null) raw else jidCache[cleanTitle(title)]?.ifEmpty { null } ?: raw
+        ReplyRegistry.markInactive(key)
     }
 
     private fun handle(sbn: StatusBarNotification) {
@@ -65,7 +68,7 @@ class WaNotificationListener : NotificationListenerService() {
                     ?: return
             )
             if (chatName in APP_TITLES) return
-            val key = chatKeyFor(sbn, chatName) ?: return
+            val key = canonicalKey(store, chatKeyFor(sbn, chatName) ?: return, chatName)
             mergeOnce(store, key, chatName)
 
             for (m in style.messages) {
@@ -90,11 +93,17 @@ class WaNotificationListener : NotificationListenerService() {
             isGroup = colon > 0
             if (isGroup) { name = title.substring(0, colon); sender = title.substring(colon + 2) }
             chatName = cleanTitle(name)
-            val key = chatKeyFor(sbn, chatName) ?: return
+            val key = canonicalKey(store, chatKeyFor(sbn, chatName) ?: return, chatName)
             mergeOnce(store, key, chatName)
             store.insert(key, chatName, isGroup, sender, text, sbn.postTime, false, app)
             registerActions(n, key, chatName, isGroup, app, sbn.postTime)
         }
+    }
+
+    /** If WhatsApp's notification id isn't a WhatsApp id, use the id a backup import knows for this chat. */
+    private fun canonicalKey(store: MessageStore, key: String, name: String): String {
+        if (key.contains('@')) return key
+        return jidCache.getOrPut(name) { store.jidForName(name) ?: "" }.ifEmpty { key }
     }
 
     /** Joins imported history (filed by name) to the chat's real id, once per chat. */
@@ -132,6 +141,8 @@ class WaNotificationListener : NotificationListenerService() {
 
         @Volatile var connected = false
         private val merged = java.util.Collections.synchronizedSet(HashSet<String>())
+        private val jidCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+        fun forgetJidCache() = jidCache.clear()
 
         fun cleanTitle(t: String) = t.replace(COUNT_SUFFIX, "").trim()
 

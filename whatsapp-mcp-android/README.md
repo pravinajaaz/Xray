@@ -39,6 +39,28 @@ file and use **Import exported chat file** in the app. Do it once per chat
 because messages already stored are skipped. Imported history is not deleted
 by the 30-day clean-up.
 
+## Full history from your WhatsApp backup (all chats at once)
+
+If your WhatsApp backup is end-to-end encrypted with a **64-digit key**, the app
+can decrypt the backup file on the phone and import every chat in one go.
+
+1. WhatsApp → Settings → Chats → Chat backup → **End-to-end encrypted backup**
+   → Turn on → **Use 64-digit encryption key instead**. Write the key down and
+   keep it private. (Password-protected backups can't be decrypted. Only the
+   64-digit key option works.)
+2. In WhatsApp tap **Back up** and wait for it to finish.
+3. In WA MCP Bridge, paste the key under **Full history** → **Save key**. It is
+   stored encrypted with the Android Keystore.
+4. Tap **Import WhatsApp backup** and pick
+   `Android/media/com.whatsapp/WhatsApp/Databases/msgstore.db.crypt15`.
+   Allow contacts when asked, so private chats show names instead of numbers.
+
+To refresh, back up in WhatsApp again and repeat step 4. Re-importing only adds
+what's new. The decrypted copy of the database exists only during the import
+and is deleted straight after. Decryption follows the format documented by the
+open-source [wa-crypt-tools](https://github.com/ElDavoo/wa-crypt-tools) and is
+unit-tested against a backup made by that tool.
+
 ## MCP tools
 
 | Tool | What it does |

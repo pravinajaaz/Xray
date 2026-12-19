@@ -36,6 +36,7 @@ class MainActivity : Activity() {
     private lateinit var serverButton: Button
     private lateinit var accessButton: Button
     private lateinit var batteryButton: Button
+    private lateinit var keyStatus: TextView
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() { refresh(); handler.postDelayed(this, 2000) }
@@ -113,6 +114,49 @@ class MainActivity : Activity() {
             }, REQ_IMPORT)
         })
 
+        root.addView(header("Full history from your WhatsApp backup"))
+        root.addView(body(
+            "Imports every chat at once from WhatsApp's own backup file, decrypted on this phone.\n" +
+                "1. WhatsApp → Settings → Chats → Chat backup → End-to-end encrypted backup → Turn on → " +
+                "'Use 64-digit encryption key instead'. Write the key down.\n" +
+                "2. Tap 'Back up' in WhatsApp and wait for it to finish.\n" +
+                "3. Paste the key below and save it, then tap 'Import WhatsApp backup' and pick " +
+                "Android/media/com.whatsapp/WhatsApp/Databases/msgstore.db.crypt15.\n" +
+                "Repeat steps 2 and 3 whenever you want to refresh."
+        ))
+        keyStatus = body("").also { root.addView(it) }
+        val keyInput = EditText(this).apply {
+            hint = "64-digit key"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        root.addView(keyInput)
+        root.addView(button("Save key") {
+            try {
+                BackupDecryptor.parseKey(keyInput.text.toString())
+                KeyVault.save(this, keyInput.text.toString())
+                keyInput.setText("")
+                Toast.makeText(this, "Key saved, encrypted, on this phone only.", Toast.LENGTH_SHORT).show()
+            } catch (e: BackupDecryptor.BackupException) {
+                Toast.makeText(this, e.message, Toast.LENGTH_LONG).show()
+            }
+            refresh()
+        })
+        root.addView(button("Import WhatsApp backup") {
+            if (!KeyVault.has(this)) {
+                Toast.makeText(this, "Save your 64-digit key first.", Toast.LENGTH_LONG).show()
+                return@button
+            }
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, android.provider.DocumentsContract.buildDocumentUri(
+                    "com.android.externalstorage.documents", "primary:Android/media/com.whatsapp/WhatsApp/Databases"))
+            }, REQ_BACKUP)
+        })
+        root.addView(button("Forget saved key") {
+            confirm("Remove the saved 64-digit key from this phone?") { KeyVault.clear(this); refresh() }
+        })
+
         root.addView(header("Maintenance"))
         root.addView(button("New secret URL (disconnects Claude)") {
             confirm("Make a new secret URL? You'll have to update the connector in Claude.") {
@@ -131,13 +175,17 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
+        if (requestCode == REQ_BACKUP && resultCode == RESULT_OK && uri != null) {
+            startActivity(Intent(this, BackupImportActivity::class.java).setAction(Intent.ACTION_VIEW).setData(uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }
         if (requestCode == REQ_IMPORT && resultCode == RESULT_OK && uri != null) {
             startActivity(Intent(this, ImportActivity::class.java).setAction(Intent.ACTION_VIEW).setData(uri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
         }
     }
 
-    private companion object { const val REQ_IMPORT = 7 }
+    private companion object { const val REQ_IMPORT = 7; const val REQ_BACKUP = 8 }
 
     private fun connectorUrl(): String {
         val base = prefs.publicBase.ifBlank { "http://127.0.0.1:${prefs.port}" }
@@ -159,6 +207,7 @@ class MainActivity : Activity() {
         statusText.text = sb.toString()
         accessButton.visibility = if (access) View.GONE else View.VISIBLE
         batteryButton.visibility = if (battery) View.GONE else View.VISIBLE
+        keyStatus.text = if (KeyVault.has(this)) "🔑 Backup key saved" else "No backup key saved yet"
         serverButton.text = if (McpService.running) "Stop server" else "Start server"
 
         val lan = if (prefs.bindAll) lanIp()?.let { "\nOn Wi-Fi: http://$it:${prefs.port}/mcp/${prefs.token}" } ?: "" else ""

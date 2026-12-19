@@ -168,6 +168,78 @@ class MessageStore private constructor(context: Context) :
         )
     }
 
+    data class BackupRow(
+        val msgId: String, val chatKey: String, val chatName: String, val isGroup: Boolean,
+        val sender: String, val text: String, val timestamp: Long, val outgoing: Boolean,
+    )
+
+    /** The chat_key of a chat with a real WhatsApp id (from a backup) by its name, if known. */
+    fun jidForName(name: String): String? =
+        readableDatabase.rawQuery(
+            "SELECT chat_key FROM messages WHERE chat_name = ? AND chat_key LIKE '%@%' ORDER BY ts DESC LIMIT 1",
+            arrayOf(name)
+        ).use { if (it.moveToFirst()) it.getString(0) else null }
+
+    /** Re-files messages stored under a name-based or other non-WhatsApp key onto the chat's WhatsApp id. */
+    fun mergeIntoJid(jid: String, name: String) {
+        writableDatabase.execSQL(
+            "UPDATE OR IGNORE messages SET chat_key = ? WHERE chat_name = ? AND chat_key != ? AND chat_key NOT LIKE '%@%'",
+            arrayOf(jid, name, jid)
+        )
+    }
+
+    /**
+     * Adds messages from a decrypted WhatsApp backup (imported = 2). Re-importing
+     * is cheap: each WhatsApp message id is stored once. Messages already
+     * captured from notifications or chat exports are skipped by matching chat,
+     * text and time.
+     */
+    fun importBackup(rows: Sequence<BackupRow>, onProgress: (Int) -> Unit): ImportResult {
+        val db = writableDatabase
+        val firstOther = db.rawQuery("SELECT MIN(ts) FROM messages WHERE imported != 2", null)
+            .use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else Long.MAX_VALUE }
+        var added = 0
+        var skipped = 0
+        var seen = 0
+        val merged = HashSet<String>()
+        db.beginTransaction()
+        try {
+            for (r in rows) {
+                if (merged.add(r.chatKey)) mergeIntoJid(r.chatKey, r.chatName)
+                val dup = r.timestamp >= firstOther - 120_000 && db.rawQuery(
+                    "SELECT 1 FROM messages WHERE chat_key = ? AND text = ? AND ts BETWEEN ? AND ? AND imported != 2 LIMIT 1",
+                    arrayOf(r.chatKey, r.text, (r.timestamp - 120_000).toString(), (r.timestamp + 120_000).toString())
+                ).use { it.moveToFirst() }
+                if (dup) {
+                    skipped++
+                } else {
+                    val cv = ContentValues().apply {
+                        put("chat_key", r.chatKey)
+                        put("chat_name", r.chatName)
+                        put("is_group", if (r.isGroup) 1 else 0)
+                        put("sender", r.sender)
+                        put("text", r.text)
+                        put("ts", r.timestamp)
+                        put("outgoing", if (r.outgoing) 1 else 0)
+                        put("app", "WhatsApp")
+                        put("dedupe", "wa|${r.chatKey}|${r.msgId}|${if (r.outgoing) 1 else 0}")
+                        put("imported", 2)
+                    }
+                    if (db.insertWithOnConflict("messages", null, cv, SQLiteDatabase.CONFLICT_IGNORE) != -1L) added++ else skipped++
+                }
+                if (++seen % 5000 == 0) {
+                    db.setTransactionSuccessful(); db.endTransaction(); db.beginTransaction()
+                    onProgress(seen)
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        onProgress(seen)
+        return ImportResult(added, skipped)
+    }
+
     data class ImportResult(val added: Int, val skipped: Int)
 
     /**
